@@ -1,0 +1,33 @@
+# ===== Python 虚拟环境（1.4GB，绝不入库）=====
+.venv/
+venv/
+env/
+
+# ===== Python 缓存 =====
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+
+# ===== 环境与密钥 =====
+.env
+.env.local
+*.token
+.tmp_token
+
+# ===== 向量数据库（可由 chroma_db_save.py 重建）=====
+chroma_db/
+
+# ===== Node / 前端构建 =====
+node_modules/
+dist/
+build/
+
+# ===== 日志与临时 =====
+*.log
+.DS_Store
+Thumbs.db
+
+# ===== 不忽略（运行必需）=====
+# web/models/chenyulou.glb  —— 写实 3D 角色模型，需要入库

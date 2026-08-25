@@ -1,0 +1,57 @@
+name: chatbot
+services:
+  # ===== Redis：持久化对话记忆 =====
+  redis:
+    image: redis/redis-stack-server:latest
+    container_name: tgenie-redis
+    command: ["redis-stack-server", "--requirepass", "1234567", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "1234567", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # ===== 项目后端 =====
+  ai-server:
+    build: .
+    container_name: tgenie-ai-server
+    ports:
+      - "8000:8000"
+    environment:
+      # 关键：连接上面 redis 服务（服务名即主机名 redis），开启持久化记忆
+      - REDIS_ENABLED=true
+      - REDIS_URL=redis://:1234567@redis:6379/0
+      # 模型与工具密钥：从同目录 .env 读取（见 .env.example），勿在此硬编码真实密钥
+      - DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY}
+      - DEEPSEEK_API_BASE=${DEEPSEEK_API_BASE}
+      - DEEPSEEK_CHAT_MODEL=${DEEPSEEK_CHAT_MODEL}
+      - DEEPSEEK_SUMMARY_MODEL=${DEEPSEEK_SUMMARY_MODEL}
+      - YUANFENJU_API_KEY=${YUANFENJU_API_KEY}
+      - BYTEDANCE_TTS_APPID=${BYTEDANCE_TTS_APPID}
+      - BYTEDANCE_TTS_ACCESS_TOKEN=${BYTEDANCE_TTS_ACCESS_TOKEN}
+      - BYTEDANCE_TTS_CLUSTER=${BYTEDANCE_TTS_CLUSTER}
+      - TTS_VOICE_TYPE=${TTS_VOICE_TYPE}
+    depends_on:
+      redis:
+        condition: service_healthy
+    volumes:
+      # 开发绑定挂载：改代码后无需重新构建镜像，重启容器即可生效
+      # 如需交付自包含镜像，可注释掉下一行
+      - .:/aiserver
+      - ai_voice:/aiserver/voice
+      - ai_chroma:/aiserver/chroma_db
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/').status==200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+    restart: unless-stopped
+
+volumes:
+  redis_data:
+  ai_voice:
+  ai_chroma:

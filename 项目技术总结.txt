@@ -1,0 +1,116 @@
+================================================================================
+              陈玉楼 AI 算命大师 — Agent 项目技术总结
+================================================================================
+
+一、项目概述
+──────────────────────────────────────────────────────────────────────
+基于 LangChain/LangGraph 构建的角色扮演型 AI Agent 系统，以"陈玉楼（陈瞎子）"
+为角色设定，集成多工具调用、情绪感知、语音合成、RAG 知识库等功能，
+提供 HTTP/WebSocket 双协议的对话服务。
+
+
+二、核心技术栈
+──────────────────────────────────────────────────────────────────────
+【大模型 & Agent 框架】
+  - LangChain 0.1 — Agent 编排、工具链、Prompt 管理
+  - LangGraph — 有状态 Agent 图执行引擎
+  - DeepSeek-V4-Pro — 主力对话模型（ChatModel，1000 tokens）
+  - DeepSeek-V4-Flash — 辅助摘要模型（SummaryModel，500 tokens）
+
+【后台服务】
+  - FastAPI 0.136 — 异步 HTTP 网关 + WebSocket 支持
+  - Uvicorn — ASGI 服务器
+
+【持久化 & 向量存储】
+  - Redis — LangGraph Checkpoint 对话记忆持久化
+  - Chroma — 本地向量数据库（星座知识库 RAG）
+  - HuggingFace Embeddings (bge-small-zh-v1.5) — 中文文本向量化
+
+【工具生态（Agent Tools）】
+  - SerpAPI — 实时搜索工具，兜底未知信息
+  - 缘分居 API — 八字排盘 / 周公解梦 / 每日运势
+  - 豆包 TTS（火山引擎）— 情感语音合成，文字转 MP3
+
+【工程化】
+  - SummarizationMiddleware — 长对话自动摘要压缩（>20条触发）
+  - Agent 缓存池 — 同情绪 Agent 实例复用，避免重复构建
+  - RedisSaver — 跨会话对话记忆持久化
+  - 多格式知识入库 — URL 网页 / PDF 文档 / 纯文本 → Chroma
+
+
+三、项目亮点
+──────────────────────────────────────────────────────────────────────
+1. 情绪感知 + 人格切换
+   - 每条用户消息先经过 Emotion Chain 实时判定情绪（sad/angry/happy/
+     excited/fear/neutral 六类）
+   - 根据情绪动态注入不同的 System Prompt（六态人格），Agent 语气/风格
+     自适应切换，实现"察言观色"的差异化对话体验
+
+2. Agent 缓存池设计
+   - 首次触发某种情绪时创建 Agent 实例并缓存，后续同情绪复用
+   - 避免每次对话都重新构建 Agent + Middleware + Tools，显著降低延迟
+
+3. 长对话 Token 管理
+   - SummarizationMiddleware 监控消息数量，>20 条自动触发摘要压缩
+   - 保留最近 10 条 + 历史摘要，兼顾上下文连贯性与 Token 成本控制
+
+4. RAG 本地知识库
+   - 星座知识库：bge-small-zh-v1.5 中文 Embedding → Chroma 向量存储
+   - 支持三种入库方式：URL 网页抓取、PDF 上传解析、纯文本手动录入
+   - RecursiveCharacterTextSplitter 中文分块（chunk=500, overlap=10）
+
+5. 情感语音合成闭环
+   - AI 回复文本 + 当前情绪标签 → 豆包 TTS API → emotion-aware 语音
+   - 自动截断超长文本（>1000字符），fsync 强制刷盘保证文件立即可用
+
+6. Redis 持久化记忆
+   - 基于 RedisSaver 实现 LangGraph Checkpoint 的跨会话持久化
+   - 同一 session_id 下多轮对话保持上下文连续性
+
+
+四、项目架构
+──────────────────────────────────────────────────────────────────────
+  Postman/客户端
+       │
+       ▼
+  FastAPI (/chat, /add_urls, /add_pdfs, /add_texts, /ws)
+       │
+       ▼
+  Master.run()
+       │
+       ├── Emotion Chain ──→ 判定情绪 (sad/angry/happy/excited/fear/neutral)
+       │
+       ├── adaptive_agent(emotion) ──→ 从缓存取/创建 Agent
+       │         │
+       │         ├── System Prompt（角色人设 + 情绪人格）
+       │         ├── Tools: [搜索, 星座知识库, 八字, 解梦, 每日运势]
+       │         ├── SummarizationMiddleware（长对话压缩）
+       │         └── RedisSaver Checkpointer
+       │
+       ├── agent.invoke() ──→ AI 回复文本
+       │
+       └── text_to_speech() ──→ 豆包 TTS ──→ voice/*.mp3
+
+
+五、关键数据流
+──────────────────────────────────────────────────────────────────────
+  用户输入 → Emotion Chain → 情绪标签
+      → adaptive_agent(情绪) → 注入情绪 System Prompt + 工具集
+      → Agent 推理（可能调用多个 Tool）→ 生成回复文本
+      → 文本 + 情绪 → 豆包 TTS API → 情感 MP3
+      → 返回 {text, audio_path}
+
+
+六、文件结构
+──────────────────────────────────────────────────────────────────────
+  Chatbot/
+  ├── server.py          — FastAPI 服务入口 + Master Agent 核心类
+  ├── MyTools.py         — 5 个 Agent 工具（搜索/星座/八字/解梦/运势）
+  ├── prompts.py         — 角色人设 System Prompt + 六态人格 + 情绪判断 Prompt
+  ├── voice_utils.py     — 豆包 TTS 情感语音合成模块
+  ├── config.py          — 全局配置（环境变量加载）
+  ├── chroma_db_save.py  — Chroma 向量数据库创建工具
+  ├── Other/
+  │   └── voice.py       — TTS API 调试参考脚本
+  ├── chroma_db/         — Chroma 持久化向量库文件
+  └── voice/             — 生成的 MP3 语音输出目录

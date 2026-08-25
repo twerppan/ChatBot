@@ -1,0 +1,18 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+.env.*
+.git/
+.gitignore
+
+# 运行时生成的数据（docker-compose 用卷挂载持久化，无需打进镜像）
+chroma_db/
+voice/
+
+# 非运行必需的目录/文件
+Other/
+doc/
+tests/
+*.md
+.ipynb_checkpoints/
